@@ -1,0 +1,786 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>360 Viewer</title>
+
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/pannellum@2.5.7/build/pannellum.css">
+<script src="https://cdn.jsdelivr.net/npm/pannellum@2.5.7/build/pannellum.js"></script>
+
+<style>
+* {
+    box-sizing: border-box;
+}
+
+html,
+body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    font-family: Arial, sans-serif;
+    background: #0b0b0c;
+}
+
+/* =========================================================
+   PANORAMA CONTAINER
+========================================================= */
+
+#panorama {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+}
+
+/* Pannellum's own control buttons are hidden; we drive it with our own UI */
+.pnlm-controls-container,
+.pnlm-about-msg {
+    display: none !important;
+}
+
+.pnlm-load-box {
+    /* keep the loading spinner but recolor to match our chrome */
+    background: rgba(0, 0, 0, 0.55) !important;
+}
+
+/* =========================================================
+   EMPTY STATE (no panorama loaded yet)
+========================================================= */
+
+.empty-state {
+    position: fixed;
+    inset: 0;
+    z-index: 500;
+
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex-direction: column;
+    gap: 14px;
+
+    color: rgba(255, 255, 255, 0.85);
+    background:
+        radial-gradient(circle at 50% 40%, #1c1c1f 0%, #0b0b0c 70%);
+
+    text-align: center;
+    padding: 24px;
+}
+
+.empty-state.hidden {
+    display: none;
+}
+
+.empty-state h1 {
+    margin: 0;
+    font-size: 20px;
+    font-weight: 600;
+    color: white;
+}
+
+.empty-state p {
+    margin: 0;
+    font-size: 13px;
+    color: rgba(255, 255, 255, 0.55);
+    max-width: 320px;
+    line-height: 1.5;
+}
+
+.empty-state .ui-button {
+    margin-top: 6px;
+    pointer-events: auto;
+}
+
+/* =========================================================
+   UI CONTAINER
+========================================================= */
+
+.viewer-ui {
+    position: fixed;
+    inset: 0;
+    z-index: 1000;
+
+    pointer-events: none;
+}
+
+
+/* =========================================================
+   TOP BAR
+========================================================= */
+
+.topbar {
+    position: absolute;
+
+    top: 18px;
+    left: 18px;
+    right: 18px;
+
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
+
+/* =========================================================
+   TITLE
+========================================================= */
+
+.title {
+    padding: 10px 15px;
+
+    border-radius: 10px;
+
+    color: white;
+    background: rgba(0, 0, 0, 0.45);
+
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+
+    font-size: 14px;
+
+    pointer-events: auto;
+    max-width: 45vw;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+
+/* =========================================================
+   BUTTONS
+========================================================= */
+
+.controls {
+    display: flex;
+    gap: 8px;
+}
+
+.ui-button {
+    border: none;
+
+    padding: 10px 13px;
+
+    border-radius: 9px;
+
+    color: white;
+    background: rgba(0, 0, 0, 0.55);
+
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+
+    cursor: pointer;
+
+    font-size: 13px;
+    font-family: inherit;
+
+    transition:
+        background 0.15s ease,
+        transform 0.15s ease;
+
+    pointer-events: auto;
+}
+
+.ui-button:hover {
+    background: rgba(255, 255, 255, 0.18);
+}
+
+.ui-button:active {
+    transform: scale(0.96);
+}
+
+.ui-button:disabled {
+    opacity: 0.4;
+    cursor: default;
+}
+
+.ui-button:disabled:hover {
+    background: rgba(0, 0, 0, 0.55);
+}
+
+.ui-button.accent {
+    background: rgba(66, 133, 244, 0.85);
+}
+
+.ui-button.accent:hover {
+    background: rgba(66, 133, 244, 1);
+}
+
+#fileInput {
+    display: none;
+}
+
+
+/* =========================================================
+   BOTTOM HINT
+========================================================= */
+
+.hint {
+    position: absolute;
+
+    left: 50%;
+    bottom: 25px;
+
+    transform: translateX(-50%);
+
+    padding: 9px 14px;
+
+    border-radius: 20px;
+
+    color: white;
+    background: rgba(0, 0, 0, 0.45);
+
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+
+    font-size: 12px;
+
+    pointer-events: none;
+
+    transition: opacity 0.5s ease;
+}
+
+.hint.hidden {
+    opacity: 0;
+}
+
+
+/* =========================================================
+   ZOOM INDICATOR
+========================================================= */
+
+.zoom-indicator {
+    position: absolute;
+
+    right: 20px;
+    bottom: 20px;
+
+    padding: 8px 11px;
+
+    border-radius: 8px;
+
+    color: white;
+    background: rgba(0, 0, 0, 0.45);
+
+    font-size: 12px;
+    font-variant-numeric: tabular-nums;
+
+    pointer-events: none;
+}
+
+
+/* =========================================================
+   OPTIONAL BOTTOM PANORAMA BAR
+========================================================= */
+
+.panorama-bar {
+    position: absolute;
+
+    left: 50%;
+    bottom: 60px;
+
+    transform: translateX(-50%);
+
+    display: flex;
+    gap: 8px;
+
+    padding: 8px;
+
+    border-radius: 12px;
+
+    background: rgba(0, 0, 0, 0.45);
+
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+
+    pointer-events: auto;
+
+    max-width: 90vw;
+    overflow-x: auto;
+}
+
+.panorama-bar.hidden {
+    display: none;
+}
+
+
+/* =========================================================
+   PANORAMA CARD
+========================================================= */
+
+.panorama-card {
+    position: relative;
+
+    width: 70px;
+    height: 45px;
+    flex: 0 0 auto;
+
+    border-radius: 7px;
+
+    overflow: hidden;
+
+    background: rgba(255, 255, 255, 0.1);
+
+    cursor: pointer;
+
+    border: 1px solid rgba(255, 255, 255, 0.15);
+}
+
+.panorama-card img {
+    width: 100%;
+    height: 100%;
+
+    object-fit: cover;
+
+    display: block;
+}
+
+.panorama-card.active {
+    border: 2px solid white;
+}
+
+.panorama-card.add-card {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    color: rgba(255, 255, 255, 0.7);
+    font-size: 22px;
+    line-height: 1;
+}
+
+/* =========================================================
+   ERROR / WARNING BANNER
+========================================================= */
+
+.error-banner {
+    position: fixed;
+    top: 18px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 1100;
+
+    max-width: min(90vw, 420px);
+
+    padding: 12px 16px;
+    border-radius: 10px;
+
+    color: white;
+    background: rgba(178, 34, 34, 0.9);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+
+    font-size: 13px;
+    line-height: 1.4;
+
+    pointer-events: auto;
+    display: none;
+}
+
+.error-banner.visible {
+    display: block;
+}
+</style>
+</head>
+
+<body>
+
+<!-- =======================================================
+     PANORAMA VIEWER
+======================================================= -->
+
+<div id="panorama"></div>
+
+<div class="error-banner" id="errorBanner"></div>
+
+<div class="empty-state" id="emptyState">
+    <h1>No panorama loaded</h1>
+    <p>Load a local equirectangular (2:1) 360&deg; photo to explore it in full view. Drag to look around, scroll to zoom.</p>
+    <button class="ui-button accent" id="emptyLoadBtn">Load a panorama</button>
+</div>
+
+
+<!-- =======================================================
+     UI ONLY
+======================================================= -->
+
+<div class="viewer-ui">
+
+    <!-- TOP BAR -->
+
+    <div class="topbar">
+
+        <div class="title" id="viewerTitle">
+            360&deg; Panorama
+        </div>
+
+        <div class="controls">
+
+            <button
+                class="ui-button"
+                id="loadBtn"
+            >
+                Load photo
+            </button>
+
+            <button
+                class="ui-button"
+                id="resetBtn"
+                disabled
+            >
+                Reset
+            </button>
+
+            <button
+                class="ui-button"
+                id="fullscreenBtn"
+            >
+                Fullscreen
+            </button>
+
+        </div>
+
+    </div>
+
+    <input type="file" id="fileInput" accept="image/*" multiple>
+
+
+    <!-- BOTTOM PANORAMA CARDS -->
+
+    <div
+        class="panorama-bar hidden"
+        id="panoramaBar"
+    >
+    </div>
+
+
+    <!-- HINT -->
+
+    <div
+        class="hint hidden"
+        id="hint"
+    >
+        Drag to look around &middot; Wheel to zoom
+    </div>
+
+
+    <!-- ZOOM -->
+
+    <div
+        class="zoom-indicator"
+        id="zoomIndicator"
+        style="display:none;"
+    >
+        FOV 75&deg;
+    </div>
+
+</div>
+
+
+<script>
+
+/*
+=========================================================
+360 VIEWER LOGIC (Pannellum-backed)
+=========================================================
+*/
+
+const DEFAULT_HFOV = 75;
+const MAX_FILE_BYTES = 60 * 1024 * 1024; // 60MB guard against tab crashes on huge photos
+
+let viewer = null;
+let panoramas = [];      // { id, name, url, isObjectUrl }
+let activeId = null;
+let nextId = 1;
+let loadToken = 0;       // guards against a slow load resolving after a newer one started
+
+const panoramaEl   = document.getElementById("panorama");
+const emptyState   = document.getElementById("emptyState");
+const errorBanner  = document.getElementById("errorBanner");
+const viewerTitle  = document.getElementById("viewerTitle");
+const resetBtn     = document.getElementById("resetBtn");
+const fullscreenBtn= document.getElementById("fullscreenBtn");
+const loadBtn      = document.getElementById("loadBtn");
+const emptyLoadBtn = document.getElementById("emptyLoadBtn");
+const fileInput    = document.getElementById("fileInput");
+const panoramaBar  = document.getElementById("panoramaBar");
+const hint         = document.getElementById("hint");
+const zoomIndicator= document.getElementById("zoomIndicator");
+
+let errorTimer = null;
+
+function showError(message) {
+    errorBanner.textContent = message;
+    errorBanner.classList.add("visible");
+    clearTimeout(errorTimer);
+    errorTimer = setTimeout(() => errorBanner.classList.remove("visible"), 6000);
+}
+
+function webglAvailable() {
+    try {
+        const canvas = document.createElement("canvas");
+        return !!(window.WebGLRenderingContext &&
+            (canvas.getContext("webgl") || canvas.getContext("experimental-webgl")));
+    } catch (e) {
+        return false;
+    }
+}
+
+
+/* ---------------------------------------------------------
+   File loading
+--------------------------------------------------------- */
+
+async function handleFiles(fileList) {
+
+    const files = Array.from(fileList).filter(f => f.type.startsWith("image/"));
+
+    if (files.length === 0) {
+        showError("That doesn't look like an image file.");
+        return;
+    }
+
+    let lastGoodId = null;
+
+    for (const file of files) {
+
+        if (file.size > MAX_FILE_BYTES) {
+            showError(file.name + " is too large (over 60MB) and was skipped.");
+            continue;
+        }
+
+        try {
+            // Object URLs avoid holding a giant base64 string in memory,
+            // which is what tends to make large-panorama pages unstable.
+            const url = URL.createObjectURL(file);
+
+            const entry = {
+                id: nextId++,
+                name: file.name.replace(/\.[^/.]+$/, ""),
+                url,
+                isObjectUrl: true,
+            };
+
+            panoramas.push(entry);
+            lastGoodId = entry.id;
+
+        } catch (err) {
+            console.error("Could not read file:", file.name, err);
+            showError("Couldn't read " + file.name + ".");
+        }
+    }
+
+    renderPanoramaBar();
+
+    if (lastGoodId !== null) {
+        loadPanorama(lastGoodId);
+    }
+}
+
+[loadBtn, emptyLoadBtn].forEach(btn => {
+    btn.addEventListener("click", () => fileInput.click());
+});
+
+fileInput.addEventListener("change", (e) => {
+    handleFiles(e.target.files);
+    fileInput.value = ""; // allow reselecting the same file later
+});
+
+/* Drag & drop support straight onto the viewer */
+
+["dragover", "drop"].forEach(evt => {
+    window.addEventListener(evt, (e) => e.preventDefault());
+});
+
+window.addEventListener("drop", (e) => {
+    e.preventDefault();
+    if (e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files.length) {
+        handleFiles(e.dataTransfer.files);
+    }
+});
+
+
+/* ---------------------------------------------------------
+   Panorama bar (thumbnail strip)
+--------------------------------------------------------- */
+
+function renderPanoramaBar() {
+
+    panoramaBar.innerHTML = "";
+
+    if (panoramas.length === 0) {
+        panoramaBar.classList.add("hidden");
+        return;
+    }
+
+    panoramaBar.classList.remove("hidden");
+
+    panoramas.forEach(p => {
+
+        const card = document.createElement("div");
+        card.className = "panorama-card" + (p.id === activeId ? " active" : "");
+        card.title = p.name;
+
+        const img = document.createElement("img");
+        img.src = p.url;
+        img.loading = "lazy";
+        card.appendChild(img);
+
+        card.addEventListener("click", () => loadPanorama(p.id));
+
+        panoramaBar.appendChild(card);
+    });
+
+    const addCard = document.createElement("div");
+    addCard.className = "panorama-card add-card";
+    addCard.title = "Add another panorama";
+    addCard.textContent = "+";
+    addCard.addEventListener("click", () => fileInput.click());
+    panoramaBar.appendChild(addCard);
+}
+
+
+/* ---------------------------------------------------------
+   Viewer lifecycle
+--------------------------------------------------------- */
+
+// Bound once, attached/detached per-viewer instead of stacking up on every load
+function zoomListener() { updateZoomIndicator(); }
+
+function teardownViewer() {
+
+    ["mousewheel", "wheel", "mouseup", "touchend"].forEach(evt => {
+        panoramaEl.removeEventListener(evt, zoomListener);
+    });
+
+    if (viewer) {
+        try {
+            viewer.destroy();
+        } catch (e) {
+            // destroy() can throw if the viewer never finished initializing; safe to ignore
+        }
+        viewer = null;
+    }
+}
+
+function loadPanorama(id) {
+
+    const entry = panoramas.find(p => p.id === id);
+    if (!entry) return;
+
+    if (!webglAvailable()) {
+        showError("This browser/device doesn't support WebGL, so the panorama can't render.");
+        return;
+    }
+
+    const myToken = ++loadToken;
+
+    activeId = id;
+    renderPanoramaBar();
+
+    emptyState.classList.add("hidden");
+    resetBtn.disabled = true; // re-enabled once the panorama actually finishes loading
+    zoomIndicator.style.display = "";
+    hint.classList.remove("hidden");
+
+    viewerTitle.textContent = entry.name || "360\u00b0 Panorama";
+
+    teardownViewer();
+
+    const config = {
+        type: "equirectangular",
+        panorama: entry.url,
+        autoLoad: true,
+        showControls: false,
+        hfov: DEFAULT_HFOV,
+        minHfov: 30,
+        maxHfov: 120,
+        pitch: 0,
+        yaw: 0,
+        compass: false,
+    };
+
+    try {
+        viewer = pannellum.viewer("panorama", config);
+    } catch (err) {
+        console.error("Pannellum failed to initialize:", err);
+        showError("Couldn't start the viewer for " + entry.name + ".");
+        return;
+    }
+
+    viewer.on("load", () => {
+        if (myToken !== loadToken) return; // a newer panorama was requested meanwhile
+        resetBtn.disabled = false;
+        updateZoomIndicator();
+    });
+
+    viewer.on("error", (msg) => {
+        if (myToken !== loadToken) return;
+        showError("Couldn't load " + entry.name + " \u2014 make sure it's a valid equirectangular image.");
+        resetBtn.disabled = true;
+    });
+
+    viewer.on("errorcleared", () => {
+        errorBanner.classList.remove("visible");
+    });
+
+    // Pannellum doesn't emit a dedicated zoom event, so listen on the interactions that change it
+    ["mousewheel", "wheel", "mouseup", "touchend"].forEach(evt => {
+        panoramaEl.addEventListener(evt, zoomListener);
+    });
+
+    // Hide the hint once the user actually interacts with the panorama
+    panoramaEl.addEventListener("mousedown", hideHint, { once: true });
+    panoramaEl.addEventListener("touchstart", hideHint, { once: true });
+}
+
+window.addEventListener("beforeunload", () => {
+    // Release memory held by object URLs
+    panoramas.forEach(p => {
+        if (p.isObjectUrl) URL.revokeObjectURL(p.url);
+    });
+});
+
+function updateZoomIndicator() {
+    if (!viewer) return;
+    // slight delay lets Pannellum finish applying the wheel delta first
+    requestAnimationFrame(() => {
+        try {
+            const hfov = Math.round(viewer.getHfov());
+            zoomIndicator.textContent = "FOV " + hfov + "\u00b0";
+        } catch (e) {
+            /* viewer may be mid-teardown */
+        }
+    });
+}
+
+function hideHint() {
+    hint.classList.add("hidden");
+}
+
+
+/* ---------------------------------------------------------
+   Controls
+--------------------------------------------------------- */
+
+resetBtn.addEventListener("click", () => {
+    if (!viewer) return;
+    viewer.setYaw(0);
+    viewer.setPitch(0);
+    viewer.setHfov(DEFAULT_HFOV);
+    updateZoomIndicator();
+});
+
+fullscreenBtn.addEventListener("click", () => {
+
+    if (!document.fullscreenElement) {
+        document.documentElement.requestFullscreen().catch(() => {});
+    } else {
+        document.exitFullscreen().catch(() => {});
+    }
+
+});
+
+</script>
+
+</body>
+</html>
